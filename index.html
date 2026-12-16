@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://atzbyhairckmjbeisgrs.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'none'; worker-src 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#14213d">
+<meta name="apple-mobile-web-app-title" content="SP Mobile">
+<title>SP Mobile</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" class="hidden">
+  <form id="login-form" class="login-card">
+    <div class="logo">⚙️</div>
+    <h1>SP Mobile</h1>
+    <p class="muted">Sign in to find spare parts</p>
+    <div id="login-err" class="err"></div>
+  </form>
+</div>
+<div id="app" class="hidden">
+  <header id="bar"></header>
+  <main id="view"></main>
+  <footer id="foot"></footer>
+</div>
+<div id="toast" role="status"></div>
+<script src="config.js"></script>
+<script src="vendor/guard.js"></script>
+<script src="vendor/rights.js"></script>
+<script src="vendor/bom-import.js"></script>
+<script src="vendor/trash.js"></script>
+<script src="vendor/publish-filter.js"></script>
+<script src="vendor/backend.js"></script>
+<script src="vendor/scan-engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
