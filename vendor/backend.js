@@ -7,6 +7,7 @@
    ========================================================= */
 window.STATIC_SITE = true;
 (() => {
+  if (window.SP_POPUP) { window.LocalAPI = window.parent.LocalAPI; document.addEventListener('DOMContentLoaded', () => window.boot()); return; }
   // test and live sites share the same origin (github.io) → keep their demo data apart by site folder
   const SITE_ID = window.SP_CONFIG.site, DATA = `../${SITE_ID}/`, OWN = SITE_ID + '#mobile';
   const DB_KEY = 'sp-demo-db-v1:' + OWN, KEY_KEY = 'sp-demo-key:' + OWN, USER_KEY = 'sp-demo-user:' + OWN;
@@ -209,9 +210,14 @@ window.STATIC_SITE = true;
   function makeInvoice(o, date = new Date()) {
     return { number: `INV-${date.getFullYear()}-${String(db.settings.nextInvoice++).padStart(4, '0')}`, date: date.toISOString(), dueDate: new Date(+date + db.settings.paymentDays * 86400000).toISOString(), ...totals(o), paidAt: null };
   }
+  function machinesOf() {
+    const asm = new Map(db.assemblies.map(a => [a.id, a])), use = new Map(), add = (pn, id) => { const l = use.get(pn) || use.set(pn, []).get(pn); if (!l.includes(id)) l.push(id); };
+    for (const m of db.machines) for (const id of new Set([m.overviewId, ...window.BomImport.machineAssemblyIds(db, m)])) { const a = asm.get(id); if (a) { add(a.number, m.id); for (const i of a.items) add(i.partNo, m.id); } }
+    return use;
+  }
   function partView(p, u) {
     if (!p) return null;
-    const v = { partNo: p.partNo, description: p.description, image: p.image || null, unit: p.unit, listPrice: p.listPrice, availability: p.stock > 0 ? 'in_stock' : 'on_order', leadDays: p.stock > 0 ? 2 : p.leadDays };
+    const v = { partNo: p.partNo, description: p.description, image: p.image || null, imageCad: p.imageCad || null, unit: p.unit, listPrice: p.listPrice, availability: p.stock > 0 ? 'in_stock' : 'on_order', leadDays: p.stock > 0 ? 2 : p.leadDays };
     if (isCust(u)) { const c = custOf(u); v.yourPrice = r2(p.listPrice * (1 - (c?.discount || 0) / 100)); v.discount = c?.discount || 0; }
     else {
       if (has(u, 'catalog.stock')) Object.assign(v, { stock: p.stock, minStock: p.minStock, location: p.location, supplier: p.supplier, leadDaysSupplier: p.leadDays });
@@ -279,7 +285,7 @@ window.STATIC_SITE = true;
     if (p === '/api/logout') { sessionStorage.removeItem(USER_KEY); return { ok: true }; }
     if (p === '/api/me') return { user: publicUser(u), settings: db.settings, customer: isCust(u) ? custOf(u) : null };
     if (p === '/api/me/password') throw err(400, 'In this online demo, access is protected by the site password.');
-    if (p === '/api/pictures') return Object.values(db.parts).filter(pt => pt.image).map(pt => ({ partNo: pt.partNo, description: pt.description, image: pt.image, sig: pt.image.length + ':' + pt.image.slice(-24) }));
+    if (p === '/api/pictures') { const use = machinesOf(); return Object.values(db.parts).flatMap(pt => [[pt.image, pt.imageCad ? 'photo' : ''], [pt.imageCad, 'cad']].filter(x => x[0]).map(([image, kind]) => ({ partNo: pt.partNo, description: pt.description, kind, image, machines: use.get(pt.partNo) || [], sig: image.length + ':' + image.slice(-24) }))); }
     if (p === '/api/admin/export') { need(u, 'admin.export'); return { exportedAt: new Date().toISOString(), version: document.querySelector('meta[name=app-version]')?.content || '', db: structuredClone(db) }; }
     if (p === '/api/catalog') return db.machines.map(m => ({ ...m, cover: undefined, back: undefined, photo: m.photo ? img(m.photo) : null, assemblyIds: window.BomImport.machineAssemblyIds(db, m), overview: (o => o && { id: o.id, key: o.key, number: o.number, rev: o.rev, title: o.title, image: db.parts[o.number]?.image || null, children: [...new Set(o.items.filter(i => i.assemblyId).map(i => i.assemblyId))] })(db.assemblies.find(o => o.id === m.overviewId)), assemblies: window.BomImport.machineAssemblyIds(db, m).map(id => { const a = db.assemblies.find(a => a.id === id); return { id: a.id, key: a.key, number: a.number, rev: a.rev, title: a.title, items: a.items.length, linked: isLinked(a), children: [...new Set(a.items.filter(i => i.assemblyId).map(i => i.assemblyId))] }; }).sort((x, y) => x.title.localeCompare(y.title) || String(x.rev).localeCompare(String(y.rev))) }));
     let m;

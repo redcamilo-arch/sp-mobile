@@ -1,6 +1,21 @@
 'use strict';
-/* Photo scan engine, copied from the portal by tools/sync-portal.js. Do not edit here. */
-const SCAN = { index: null, sigs: '', photos: [], results: [], at: 0 };
+/* =========================================================
+   Photo scan engine: finds a part from one or more photos. Runs in the browser, nothing is sent anywhere.
+   This is the ONLY place where the engine is developed; the phone app and the platform pop-up both use it.
+   It knows nothing about screens, sign-in or where the pictures come from.
+
+     ScanEngine.loadPhoto(file)           → picture (data URL) small enough to work with
+     ScanEngine.analyse(src, box)         → { f, preview }   box = [x0,y0,x1,y1] in 0..1, or null
+     ScanEngine.index(pictures, progress) → part pictures ready to compare; pictures = [{ partNo, description, image, sig, kind }]
+                                            kind: 'cad' (from Inventor), 'photo' (real photo) or nothing (not known); a part may have several pictures
+     ScanEngine.rank(photos, index, opt)  → the 12 best parts, each with score 0..1 and the picture that fits best (image, kind); photos = [{ f }]
+                                            opt.color: 'auto' (default), 'off' (only the shape), 'on' (colour counts a lot, also against CAD)
+
+   Every change that can alter a score: new VERSION, a line in CHANGELOG.md, and tests/ must pass.
+   ========================================================= */
+(() => {
+const VERSION = '2.1.0';
+const CACHE = new Map();   // picture → its features, kept for this visit
 const SCAN_SIDE = 220, GRID = 16;
 
 function scanLoadImage(src) {
@@ -97,52 +112,69 @@ function scanFeatures(d, mask) {
   const norm = a => { const t = a.reduce((s, v) => s + v, 0) || 1; return Array.from(a, v => +(v / t).toFixed(4)); };
   return { grid: Array.from(grid, v => +v.toFixed(3)), radial: norm(radial), color: norm(color), edges: norm(edges), aspect: Math.min(bw, bh) / Math.max(bw, bh), fill: area / (bw * bh) };
 }
-// the 8 ways a photo can lie (4 turns × mirror) — the best one is compared
-function scanGridVariants(g) {
-  const at = (a, x, y) => a[y * GRID + x], out = [];
-  let cur = g;
-  for (let r = 0; r < 4; r++) {
-    out.push(cur);
-    out.push(Array.from({ length: GRID * GRID }, (_, k) => at(cur, GRID - 1 - (k % GRID), Math.floor(k / GRID))));
-    cur = Array.from({ length: GRID * GRID }, (_, k) => { const x = k % GRID, y = Math.floor(k / GRID); return at(cur, y, GRID - 1 - x); });
+// the ways a photo can lie: turned in 24 steps, and mirrored → silhouette grid, aspect and fill of each
+const TURNS = 24;
+function scanTurns(d, mask) {
+  const W = d.width, pts = [], out = []; for (let i = 0; i < mask.length; i++) if (mask[i]) pts.push(i % W, Math.floor(i / W));
+  const n = pts.length / 2, X = new Float32Array(n), Y = new Float32Array(n);
+  for (let t = 0; t < TURNS; t++) {
+    const a = t * 2 * Math.PI / TURNS, c = Math.cos(a), s = Math.sin(a); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let i = 0; i < n; i++) { const x = X[i] = pts[2 * i] * c - pts[2 * i + 1] * s, y = Y[i] = pts[2 * i] * s + pts[2 * i + 1] * c; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, k = GRID / Math.max(bw, bh), ox = (GRID - bw * k) / 2, oy = (GRID - bh * k) / 2, g = new Float32Array(GRID * GRID);
+    for (let i = 0; i < n; i++) g[Math.min(GRID - 1, Math.floor((Y[i] - y0 + .5) * k + oy)) * GRID + Math.min(GRID - 1, Math.floor((X[i] - x0 + .5) * k + ox))] += k * k;
+    for (let i = 0; i < g.length; i++) g[i] = Math.min(1, g[i]);
+    const v = { aspect: Math.min(bw, bh) / Math.max(bw, bh), fill: n / (bw * bh) };
+    out.push({ ...v, grid: g }, { ...v, grid: g.map((_, i) => g[i - i % GRID + GRID - 1 - i % GRID]) });
   }
   return out;
 }
 const scanInter = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.min(a[i], b[i]); return s; };
-function scanCompare(q, c) {
-  let grid = 0; for (const v of q.gridVars) { let mn = 0, mx = 0; for (let i = 0; i < v.length; i++) { mn += Math.min(v[i], c.grid[i]); mx += Math.max(v[i], c.grid[i]); } grid = Math.max(grid, mx ? mn / mx : 0); }
+// how much each thing counts. A CAD picture has its own colours, so colour says nothing there: only the shape counts
+const WEIGHTS = { photo: { grid: .27, radial: .2, color: .25, edges: .13, aspect: .1, fill: .05 }, cad: { grid: .36, radial: .2667, color: 0, edges: .1733, aspect: .1333, fill: .0667 },
+  color: { grid: .216, radial: .16, color: .4, edges: .104, aspect: .08, fill: .04 } };
+const CAD_OFFSET = .05;   // without colour the scores come out higher: this keeps CAD pictures and photos comparable in one list
+function scanCompare(q, c, mode) {
+  const w = WEIGHTS[mode]; let shape = 0;
+  for (const v of q.turns) {
+    let mn = 0, mx = 0; for (let i = 0; i < c.grid.length; i++) { const a = v.grid[i], b = c.grid[i]; if (a < b) { mn += a; mx += b; } else { mn += b; mx += a; } }
+    shape = Math.max(shape, w.grid * (mx ? mn / mx : 0) + w.aspect * (1 - Math.abs(v.aspect - c.aspect)) + w.fill * (1 - Math.abs(v.fill - c.fill)));
+  }
   let edges = 0; for (let sh = 0; sh < 12; sh++) { let s = 0; for (let i = 0; i < 12; i++) s += Math.min(q.edges[i], c.edges[(i + sh) % 12]); edges = Math.max(edges, s); }
-  const radial = scanInter(q.radial, c.radial), color = scanInter(q.color, c.color);
-  return 0.27 * grid + 0.2 * radial + 0.25 * color + 0.13 * edges + 0.1 * (1 - Math.abs(q.aspect - c.aspect)) + 0.05 * (1 - Math.abs(q.fill - c.fill));
+  return (mode === 'cad' ? -CAD_OFFSET : 0) + shape + w.radial * scanInter(q.radial, c.radial) + w.color * scanInter(q.color, c.color) + w.edges * edges;
 }
 async function scanAnalyse(src, box) {
   const d = scanPixels(await scanLoadImage(src), box), mask = scanCutout(d), f = scanFeatures(d, mask);
-  f.gridVars = scanGridVariants(f.grid);
+  f.turns = scanTurns(d, mask);
   // preview: object in colour, background light grey
   const c = document.createElement('canvas'); c.width = d.width; c.height = d.height; const g = c.getContext('2d'), out = g.createImageData(d.width, d.height);
   for (let i = 0; i < mask.length; i++) { const o = i * 4; if (mask[i]) { out.data[o] = d.data[o]; out.data[o + 1] = d.data[o + 1]; out.data[o + 2] = d.data[o + 2]; } else { out.data[o] = 236; out.data[o + 1] = 240; out.data[o + 2] = 245; } out.data[o + 3] = 255; }
   g.putImageData(out, 0, 0);
   return { f, preview: c.toDataURL('image/jpeg', 0.85) };
 }
-// part pictures → features (kept for this visit; rebuilt when pictures change)
-async function scanIndex(progress) {
-  const pics = await api('/api/pictures'), sigs = pics.map(p => p.partNo + p.sig).join('|');
-  if (SCAN.index && SCAN.sigs === sigs) return SCAN.index;
+// part pictures → features
+async function scanIndex(pics, progress) {
   const idx = [];
   for (let k = 0; k < pics.length; k++) {
-    try { const d = scanPixels(await scanLoadImage(pics[k].image)); idx.push({ ...pics[k], f: scanFeatures(d, scanCutout(d)) }); } catch {}
-    if (k % 4 === 0) { progress?.(k / pics.length); await new Promise(r => setTimeout(r)); }
+    const p = pics[k], key = p.partNo + '|' + p.sig; let f = CACHE.get(key);
+    if (!f) {
+      try { const d = scanPixels(await scanLoadImage(p.image)); f = scanFeatures(d, scanCutout(d)); CACHE.set(key, f); } catch { continue; }
+      if (k % 4 === 0) { progress?.(k / pics.length); await new Promise(r => setTimeout(r)); }
+    }
+    idx.push({ ...p, f });
   }
-  SCAN.index = idx; SCAN.sigs = sigs; return idx;
+  return idx;
 }
-function scanRank(photos, idx) {
-  return idx.map(p => { const s = photos.map(ph => scanCompare(ph.f, p.f)).sort((a, b) => b - a);
-      const score = s.length > 1 ? 0.7 * s[0] + 0.3 * (s.reduce((t, v) => t + v, 0) / s.length) : s[0];
-      return { ...p, score }; })
-    .sort((a, b) => b.score - a.score).slice(0, 12);
+function scanRank(photos, idx, { color = 'auto' } = {}) {
+  const modes = p => color === 'off' ? ['cad'] : color === 'on' ? ['color'] : p.kind === 'cad' ? ['cad'] : ['photo', 'cad'];   // auto: a photo is also compared by shape only, the part may have another paint
+  const best = new Map();   // one line per part: its picture that fits best
+  for (const p of idx) {
+    const s = photos.map(ph => Math.max(...modes(p).map(m => scanCompare(ph.f, p.f, m)))).sort((a, b) => b - a);
+    const score = s.length > 1 ? 0.7 * s[0] + 0.3 * (s.reduce((t, v) => t + v, 0) / s.length) : s[0];
+    if (!(best.get(p.partNo)?.score >= score)) best.set(p.partNo, { ...p, score });
+  }
+  return [...best.values()].sort((a, b) => b.score - a.score).slice(0, 12);
 }
 
-async function scanRefresh(p) { const r = await scanAnalyse(p.src, p.box); p.f = r.f; p.preview = r.preview; }
 function fileToJpeg(file, max = 1400) {
   return new Promise((res, rej) => {
     const fr = new FileReader();
@@ -154,3 +186,6 @@ function fileToJpeg(file, max = 1400) {
     fr.onerror = () => rej(new Error('Could not read the file')); fr.readAsDataURL(file);
   });
 }
+
+window.ScanEngine = { VERSION, loadPhoto: fileToJpeg, analyse: scanAnalyse, index: scanIndex, rank: scanRank, reset() { CACHE.clear(); } };
+})();

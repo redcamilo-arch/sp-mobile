@@ -7,7 +7,8 @@
 (function () {
   'use strict';
   // 1. no framing
-  if (window.top !== window.self) {
+  try { window.SP_POPUP = window.top !== window.self && window.top === window.parent && window.parent.location.origin === location.origin && !!window.parent.SPMobile; } catch (e) { window.SP_POPUP = false; }
+  if (window.top !== window.self && !window.SP_POPUP) {
     document.documentElement.style.display = 'none';
     try { window.top.location.replace(window.self.location.href); } catch (e) { /* the other site blocks it: the page simply stays hidden */ }
     return;

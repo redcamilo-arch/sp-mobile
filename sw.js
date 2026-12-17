@@ -1,7 +1,7 @@
 /* Network first, saved copy when there is no connection. The data files are stored as they are: encrypted. */
-const CACHE = 'sp-mobile-1';
-const SHELL = ['./', 'style.css', 'config.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png',
-  ...['guard', 'rights', 'bom-import', 'trash', 'publish-filter', 'backend', 'scan-engine'].map(f => `vendor/${f}.js`)];
+const CACHE = 'sp-mobile-5';
+const SHELL = ['./', 'style.css', 'config.js', 'app.js', 'learn.js', 'engine/scan-engine.js', 'manifest.webmanifest', 'icons/icon-192.png',
+  ...['guard', 'rights', 'bom-import', 'trash', 'publish-filter', 'backend'].map(f => `vendor/${f}.js`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('sp-mobile-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

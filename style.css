@@ -87,3 +87,16 @@ dl{display:grid;grid-template-columns:auto 1fr;margin:0}dt,dd{margin:0;padding:1
 @media(min-width:700px){#view:not(.draw)>*{max-width:560px;margin-left:auto;margin-right:auto}}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 .hint{margin:0 2px 12px;font-size:14px;color:var(--muted)}
+.kind{display:inline-block;margin:6px 0 0;padding:1px 8px;border-radius:6px;background:#e3eef0;color:#0f5a54;font-size:12px;font-weight:600}.row .kind{margin:2px 0 0 6px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pair figure{margin:0}.pair .hero{height:170px}.pair figcaption{text-align:center;font-size:13px;color:var(--muted);margin-top:4px}
+.best .kind{margin:0 0 0 8px}
+
+/* search options */
+.opts{margin:16px 0 14px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:0 14px}
+.opts summary{display:flex;align-items:center;gap:12px;min-height:60px;cursor:pointer;list-style:none;font-weight:600}.opts summary::-webkit-details-marker{display:none}
+.opts summary .muted{font-weight:400}.opts summary svg{color:var(--teal)}
+.opts .f{display:block;margin-bottom:16px}.opts .lb{display:block;font-size:14px;font-weight:600;margin-bottom:6px}.opts>p{padding-bottom:14px}.opts .sec{width:100%;min-height:48px;margin-bottom:12px}
+.opts select,.opts input[type=search]{width:100%;height:50px;border:1px solid #8b97a5;border-radius:12px;background:#fff;padding:0 12px;font-size:16px}
+.seg{display:flex;border:1px solid #8b97a5;border-radius:12px;overflow:hidden;margin-bottom:6px}.seg label{position:relative;flex:1}.seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.seg span{display:grid;place-items:center;min-height:48px;font-weight:600;font-size:15px}.seg label+label{border-left:1px solid #8b97a5}.seg input:checked+span{background:var(--teal);color:#fff}.seg input:focus-visible+span{outline:3px solid #14b8a6;outline-offset:-4px}
+.lb{font-size:14px;font-weight:600}.inp{flex:1;min-width:0;height:54px;border:1px solid #8b97a5;border-radius:12px;padding:0 14px;font-size:17px;background:#fff}.tool .muted{display:block;font-size:14px}
